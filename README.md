@@ -6,10 +6,10 @@ Campus Policy Agent 面向需要查询高校政策的学生，计划将分散在
 
 ## 当前状态
 
-项目处于**本地文档读取与检索准备阶段**，已有 PDF、Excel、Markdown 和 DOCX 读取函数及统一命令行入口。Markdown 已用真实通知验证，DOCX 当前使用临时构造样本验证，仍需补真实政策附件。下列问答、采集与提醒功能继续按计划开发。
+项目处于**本地文档读取与问答原型阶段**。已有 PDF、Excel、Markdown 和 DOCX 读取函数及统一命令行入口。Markdown 已用真实通知验证，DOCX 当前使用临时构造样本验证，仍需补真实政策附件。LangChain 问答原型已接入按编号读取政策正文的工具。
 
 - **首版目标平台**：Windows。
-- **目标运行方式**：桌面客户端在本地运行，问答通过模型 API 推理；具体模型服务尚待选定。
+- **目标运行方式**：桌面客户端在本地运行，当前问答原型使用 DeepSeek API。
 - **已确定的核心框架**：Python + LangChain，按需使用 LangGraph。
 
 ## 本地读取实验
@@ -39,6 +39,30 @@ py -3.12 -m venv .venv
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
+
+## 政策问答原型
+
+`scripts.policy_agent.create_policy_agent(model)` 接收一个支持工具调用的 LangChain 聊天模型。通过 `agent.invoke({"messages": [{"role": "user", "content": question}]})` 提问，结果的 `messages` 包含工具请求、工具结果及最终回复。
+
+原型按登记编号读取政策正文。示例问题是「请读 `policy-002`，第 42 届运动会调整到哪两天？」工具结果包含正文记录和发布页链接。追问具体开幕时刻时，应说明该通知缺少相应证据。
+
+以下离线测试用预设模型响应检验工具调用与证据回传。
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -p test_policy_agent.py -v
+```
+
+### 使用 DeepSeek API 运行
+
+在项目根目录的本地 `.env` 中填写 `DEEPSEEK_API_KEY`，或者在运行进程的环境中设置同名变量。环境变量优先。API Key 可从 [DeepSeek 开放平台](https://platform.deepseek.com/api_keys)获取。`.env` 已由 Git 忽略。
+
+命令默认用 `deepseek-flash` 和非思考模式，按 [DeepSeek 工具调用文档](https://api-docs.deepseek.com/guides/tool_calls/)接入。
+
+```powershell
+.\.venv\Scripts\python.exe -X utf8 -m scripts.deepseek_qa --trace "请查 policy-002，第42届田径运动会调整到哪两天？请给出原文出处。"
+```
+
+最终答案写到标准输出。`--trace` 将工具名、参数、调用编号和原文结果写到标准错误流。每次运行处理一个问题。
 
 ## 项目背景
 
