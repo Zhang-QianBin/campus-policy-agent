@@ -1,8 +1,11 @@
 import json
 import unittest
 
+from langchain_core.documents import Document
+from langchain_core.embeddings import DeterministicFakeEmbedding
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.vectorstores import InMemoryVectorStore
 from pydantic import Field
 
 from scripts.policy_agent import create_policy_agent
@@ -70,3 +73,36 @@ class PolicyAgentTests(unittest.TestCase):
         self.assertEqual(evidence["page_url"], NOTICE_URL)
         self.assertNotIn("开幕", evidence["records"][0]["text"])
         self.assertEqual(messages[-1].content, answer)
+
+    def test_agent_sends_plain_question_to_search_tool_and_receives_evidence(self):
+        question = "2026年运动会在什么时间点举办？"
+        document = Document(
+            page_content="第42届田径运动会调整到11月10日至11日举行。",
+            metadata={"page_url": NOTICE_URL, "source_id": "policy-002", "record_number": 1},
+        )
+        store = InMemoryVectorStore.from_documents(
+            [document], DeterministicFakeEmbedding(size=8),
+        )
+        answer = f"运动会在11月10日至11日举行。见[调整通知正文]({NOTICE_URL})。"
+        model = ScriptedToolCallingModel(messages=iter([
+            AIMessage(content="", tool_calls=[{
+                "name": "search_policies",
+                "args": {"query": question},
+                "id": "call-search",
+            }]),
+            AIMessage(content=answer),
+        ]))
+
+        agent = create_policy_agent(model, retriever=store.as_retriever())
+        result = agent.invoke({"messages": [HumanMessage(content=question)]})
+
+        tool_message = model.received_messages[1][-1]
+        self.assertIsInstance(tool_message, ToolMessage)
+        self.assertEqual(tool_message.tool_call_id, "call-search")
+        evidence = json.loads(tool_message.content)
+        self.assertEqual(evidence["status"], "ok")
+        self.assertEqual(evidence["matches"], [{
+            "text": document.page_content,
+            "metadata": document.metadata,
+        }])
+        self.assertEqual(result["messages"][-1].text, answer)

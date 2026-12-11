@@ -42,9 +42,9 @@ py -3.12 -m venv .venv
 
 ## 政策问答原型
 
-`scripts.policy_agent.create_policy_agent(model)` 接收一个支持工具调用的 LangChain 聊天模型。通过 `agent.invoke({"messages": [{"role": "user", "content": question}]})` 提问，结果的 `messages` 包含工具请求、工具结果及最终回复。
+`scripts.policy_agent.create_policy_agent(model, retriever=...)` 接收一个支持工具调用的 LangChain 聊天模型和可选的检索器。通过 `agent.invoke({"messages": [{"role": "user", "content": question}]})` 提问，结果的 `messages` 包含工具请求、工具结果及最终回复。
 
-原型按登记编号读取政策正文。示例问题是「请读 `policy-002`，第 42 届运动会调整到哪两天？」工具结果包含正文记录和发布页链接。追问具体开幕时刻时，应说明该通知缺少相应证据。
+向量索引建成后，Agent 可以根据自然语言自主调用 `search_policies` 获取相关片段并引用原文。已知登记编号时可调用 `read_policy` 读取正文。追问具体开幕时刻时，应说明该通知缺少相应证据。
 
 以下离线测试用预设模型响应检验工具调用与证据回传。
 
@@ -56,13 +56,29 @@ py -3.12 -m venv .venv
 
 在项目根目录的本地 `.env` 中填写 `DEEPSEEK_API_KEY`，或者在运行进程的环境中设置同名变量。环境变量优先。API Key 可从 [DeepSeek 开放平台](https://platform.deepseek.com/api_keys)获取。`.env` 已由 Git 忽略。
 
-命令默认用 `deepseek-flash` 和非思考模式，按 [DeepSeek 工具调用文档](https://api-docs.deepseek.com/guides/tool_calls/)接入。
+命令默认用 `deepseek-flash` 和非思考模式，按 [DeepSeek 工具调用文档](https://api-docs.deepseek.com/guides/tool_calls/)接入。先按[向量知识库试点](#向量知识库试点)建立索引，即可直接输入自然语言问题。CLI 优先使用指定的 `--index-dir`，否则使用已建成的默认索引。缺少索引时，可提供政策编号使用正文读取。
 
 ```powershell
-.\.venv\Scripts\python.exe -X utf8 -m scripts.deepseek_qa --trace "请查 policy-002，第42届田径运动会调整到哪两天？请给出原文出处。"
+.\.venv\Scripts\python.exe -X utf8 -m scripts.deepseek_qa --trace "2026年运动会在什么时间点举办？"
 ```
 
-最终答案写到标准输出。`--trace` 将工具名、参数、调用编号和原文结果写到标准错误流。每次运行处理一个问题。
+最终答案写到标准输出。`--trace` 将 Agent 运行编号、工具名、参数、工具调用编号和原文结果写到标准错误流。启用 LangSmith 后可用 Agent 运行编号定位对应追踪。每次运行处理一个问题。
+
+## 向量知识库试点
+
+试点索引包含 5 份已登记的 Markdown 正文和 1 份有文字的 PDF。LangChain `BaseLoader` 将已有解析记录转成 `Document`，分块后用本地中文模型 `BAAI/bge-small-zh-v1.5` 生成向量，保存在 Chroma 中。片段同时带有发布页链接、样本相对路径和原文位置。
+
+在项目根目录安装本地嵌入依赖、建立索引，随后用第二条 Python 命令打开索引并查询。首次使用会从 Hugging Face 下载模型权重，后续使用本地缓存。
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-embeddings.txt
+.\.venv\Scripts\python.exe -X utf8 -m scripts.policy_index build
+.\.venv\Scripts\python.exe -X utf8 -m scripts.policy_index search "2026年运动会在什么时间点举办？"
+```
+
+查询输出按相关性排列的 3 个原文片段及元数据。验收 Q002 时核对是否召回调整至 11 月 10–11 日的段落及原文链接。PDF 片段的 `page` 从 1 开始，`start_index` 是片段在原记录内的字符偏移。
+
+默认索引路径为 `data/processed/policy-vector-pilot/`。建立另一份索引时，可在 `build` 或 `search` 前传入 `--index-dir` 指定路径。建库要求使用新目录。`scripts.policy_index search` 可单独检查召回，`scripts.deepseek_qa` 使用同一检索器执行智能体式问答。
 
 ## 项目背景
 
